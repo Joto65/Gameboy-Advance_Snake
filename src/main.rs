@@ -29,8 +29,7 @@ use agb::display::object::SpriteVram;
 use agb::fixnum::vec2;
 use agb::rng;
 use agb::include_background_gfx;
-use agb::display::tiled::VRAM_MANAGER;
-use agb::display::font::{Layout, AlignmentKind, Font, RegularBackgroundTextRenderer, ChangeColour};
+use agb::display::font::{Layout, AlignmentKind, Font, RegularBackgroundTextRenderer, ChangeColour, LayoutSettings};
 use agb::display::Rgb15;
 
 include_aseprite!(
@@ -47,12 +46,13 @@ static FONT: Font = agb::include_font!("fnt/SquareFont.ttf", 4);
 
 pub fn game1(mut gba: agb::Gba) -> !
 {
-    VRAM_MANAGER.set_background_palettes(background::PALETTES);
-    VRAM_MANAGER.set_background_palette_colour(0, 6, Rgb15::WHITE);
     //gba hardware access
     let mut gfx = gba.graphics.get();
     let mut input = agb::input::ButtonController::new();
 
+
+    gfx.set_background_palettes(background::PALETTES);
+    gfx.set_background_palette_colour(0, 6, Rgb15::WHITE);
     use agb::display::{
         Priority,
         tiled::{RegularBackground, RegularBackgroundSize, TileFormat},
@@ -142,12 +142,13 @@ pub fn game1(mut gba: agb::Gba) -> !
         let text_layout = Layout::new(
             &score,
             &FONT,
-            AlignmentKind::Centre,
-            16,
-            32,
+            &LayoutSettings::new()
+                .with_alignment(AlignmentKind::Centre)
+                .with_max_group_width(16)
+                .with_max_line_length(32),
         );
 
-        let mut text_renderer = RegularBackgroundTextRenderer::new((208, 7));
+        let mut text_renderer = RegularBackgroundTextRenderer::new((208, 6), 0);
 
 
         if wait == 15 { //4 times per second
