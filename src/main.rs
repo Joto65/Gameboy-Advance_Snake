@@ -1,5 +1,5 @@
 // Games made using `agb` are no_std which means you don't have access to the standard
-// rust library. This is because the game boy advance doesn't really have an operating
+// Rust library. This is because the Game Boy Advance doesn't really have an operating
 // system, so most of the content of the standard library doesn't apply.
 #![no_std]
 // `agb` defines its own `main` function, so you must declare your game's main function
@@ -10,15 +10,16 @@
 #![cfg_attr(test, feature(custom_test_frameworks))]
 #![cfg_attr(test, reexport_test_harness_main = "test_main")]
 #![cfg_attr(test, test_runner(agb::test_runner::test_runner))]
+#![cfg_attr(not(feature = "std"), no_std)]
 
-// By default no_std crates don't get alloc, so you won't be able to use things like Vec
+// By default, no_std crates don't get alloc, so you won't be able to use things like Vec
 // until you declare the extern crate. `agb` provides an allocator so it will all work
 extern crate alloc;
 
-// The main function must take 1 arguments and never returns, and must be marked with
+// The main function must take 1 argument and never returns, and must be marked with
 // the #[agb::entry] macro.
 #[agb::entry]
-fn main(gba: agb::Gba) -> ! {
+fn main(mut gba: agb::Gba) -> ! {
     game1(gba);
 }
 
@@ -31,6 +32,11 @@ use agb::rng;
 use agb::include_background_gfx;
 use agb::display::font::{Layout, AlignmentKind, Font, RegularBackgroundTextRenderer, ChangeColour, LayoutSettings};
 use agb::display::Rgb15;
+use agb::input::Tri;
+use serde::{Deserialize, Serialize};
+use agb::save::SaveSlotManager;
+use agb::save::Slot;
+
 
 include_aseprite!(
             mod sprites,
@@ -42,6 +48,14 @@ include_background_gfx!(
     GRASS_LAND => deduplicate "gfx/snake_background.aseprite",
 );
 
+#[derive(Clone, Serialize, Deserialize)]
+struct SaveData {
+    level: u32,
+    score: u32,
+    inventory: [u16; 20],
+}
+
+const SAVE_MAGIC: [u8; 32] = *b"gba-snake-v2-64645c9000000000000"; //title-version-gitcommithash0+<32
 static FONT: Font = agb::include_font!("fnt/SquareFont.ttf", 4);
 
 pub fn game1(mut gba: agb::Gba) -> !
@@ -49,6 +63,30 @@ pub fn game1(mut gba: agb::Gba) -> !
     //gba hardware access
     let mut gfx = gba.graphics.get();
     let mut input = agb::input::ButtonController::new();
+    let mut save_manager: SaveSlotManager = gba
+        .save
+        .init_sram(
+            1,
+            SAVE_MAGIC,
+        )
+        .expect("Failed to initialize save");
+
+    let mut highscore = 0;
+
+    match save_manager.slot(0) {
+        Slot::Valid(metadata) => {
+            let loaded_save_data: SaveData = save_manager.read(0).expect("Failed to load");
+            highscore = loaded_save_data.score;
+        }
+        Slot::Empty => {
+            // No save data, start a new game
+        }
+        Slot::Corrupted => {
+            // Save data is corrupted, cannot be recovered
+            // This can happen if save media is damaged or
+            // if a crash occurred and recovery failed
+        }
+    }
 
 
     gfx.set_background_palettes(background::PALETTES);
@@ -134,12 +172,14 @@ pub fn game1(mut gba: agb::Gba) -> !
     let mut wait = 0;
     let mut fruit_eaten = false;
     let mut restart = false;
-    let mut score = format!("{}{:03}", ChangeColour::new(6), 0);
+    let mut score = format!("{}{:03}\n\n{:03}", ChangeColour::new(6), highscore, 0 ); // TODO: make highscore next line
+    let mut xinput = 0;
+    let mut yinput = 0;
 
     loop {
         input.update();
 
-        let text_layout = Layout::new(
+        let score_layout = Layout::new(
             &score,
             &FONT,
             &LayoutSettings::new()
@@ -148,16 +188,23 @@ pub fn game1(mut gba: agb::Gba) -> !
                 .with_max_line_length(32),
         );
 
-        let mut text_renderer = RegularBackgroundTextRenderer::new((208, 6), 0);
+        let mut score_renderer = RegularBackgroundTextRenderer::new((208, 6), 0);
 
+        //buffer input
+        if input.x_tri() != Tri::Zero{
+            xinput = input.x_tri() as i32;
+        }
+        if input.y_tri() != Tri::Zero{
+            yinput = input.y_tri() as i32;
+        }
 
-        if wait == 15 { //4 times per second
-            let turn; // player input
+        if wait == 15 { //4 times per second snake updates
+            let turn; // last player input
 
             //determine head direction and movement
             match horizontal {
                 false => {
-                    turn = input.x_tri() as i32;
+                    turn = xinput;
                     if turn != 0 {
                         snake_body_type[0] = BodySprites::Turn;
                         horizontal = !horizontal;
@@ -169,7 +216,7 @@ pub fn game1(mut gba: agb::Gba) -> !
                     else { snake_body_type[0] = BodySprites::StraightVertical}
                 },
                 true => {
-                    turn = input.y_tri() as i32;
+                    turn = yinput;
                     if turn != 0 {
                         snake_body_type[0] = BodySprites::Turn;
                         horizontal = !horizontal;
@@ -201,7 +248,20 @@ pub fn game1(mut gba: agb::Gba) -> !
                 body[snake_length -1] = body[snake_length -2].clone();
             }
 
-            if restart {snake_length = 2; restart = false}
+            if restart {
+                if highscore < (snake_length -2) as u32 {
+                    highscore = (snake_length -2) as u32;
+                    let new_save_data = SaveData {
+                        level : 0,
+                        score: highscore,
+                        inventory: [0; 20]
+                    };
+                    save_manager
+                        .write(0, &new_save_data, &())
+                        .expect("Failed to save");
+                }
+                snake_length = 2;
+                restart = false}
 
             for pos in (0..snake_length).rev() {
 
@@ -348,9 +408,11 @@ pub fn game1(mut gba: agb::Gba) -> !
                     if snake_length < 120 { fruit_eaten = true;}
                 }
             }
-            score = format!("{}{:03}", ChangeColour::new(6), snake_length -2);
+            score = format!("{}{:03}\n\n{:03}", ChangeColour::new(6), highscore, snake_length -2);
 
             wait = 0;
+            xinput = 0;
+            yinput = 0;
         }
         else {
             wait += 1;
@@ -367,8 +429,8 @@ pub fn game1(mut gba: agb::Gba) -> !
             fruits[fruit as usize].show(&mut frame);
         }
 
-        for letter in text_layout {
-            text_renderer.show(&mut bg_text, &letter);
+        for letter in score_layout {
+            score_renderer.show(&mut bg_text, &letter);
         }
         bg.show(&mut frame);
         bg_text.show(&mut frame);

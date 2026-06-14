@@ -8,6 +8,7 @@ edition = "2024"
 
 [dependencies]
 agb = "0.24.0"
+serde = { version = "1.0.228", default-features = false, features = ["derive"] }
 
 [profile.dev]
 opt-level = 3
