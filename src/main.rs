@@ -74,7 +74,7 @@ pub fn game1(mut gba: agb::Gba) -> !
     let mut highscore = 0;
 
     match save_manager.slot(0) {
-        Slot::Valid(metadata) => {
+        Slot::Valid(_) => {
             let loaded_save_data: SaveData = save_manager.read(0).expect("Failed to load");
             highscore = loaded_save_data.score;
         }
@@ -172,7 +172,7 @@ pub fn game1(mut gba: agb::Gba) -> !
     let mut wait = 0;
     let mut fruit_eaten = false;
     let mut restart = false;
-    let mut score = format!("{}{:03}\n\n{:03}", ChangeColour::new(6), highscore, 0 ); // TODO: make highscore next line
+    let mut score = format!("{}{:03}\n\n{:03}", ChangeColour::new(6), highscore, 0 );
     let mut xinput = 0;
     let mut yinput = 0;
 
