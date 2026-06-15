@@ -1,3 +1,5 @@
 target
 /abg_snek.sav
 /.vscode/
+*.gba
+*.sav

@@ -10,7 +10,6 @@
 #![cfg_attr(test, feature(custom_test_frameworks))]
 #![cfg_attr(test, reexport_test_harness_main = "test_main")]
 #![cfg_attr(test, test_runner(agb::test_runner::test_runner))]
-#![cfg_attr(not(feature = "std"), no_std)]
 
 // By default, no_std crates don't get alloc, so you won't be able to use things like Vec
 // until you declare the extern crate. `agb` provides an allocator so it will all work
@@ -25,11 +24,14 @@ fn main(mut gba: agb::Gba) -> ! {
 
 use alloc::format;
 use agb::include_aseprite;
+use agb::include_background_gfx;
+use agb::include_wav;
+use agb::sound::mixer::{SoundChannel, SoundData};
+use agb::sound::mixer::Frequency;
 use agb::display::object::Object;
 use agb::display::object::SpriteVram;
 use agb::fixnum::vec2;
 use agb::rng;
-use agb::include_background_gfx;
 use agb::display::font::{Layout, AlignmentKind, Font, RegularBackgroundTextRenderer, ChangeColour, LayoutSettings};
 use agb::display::Rgb15;
 use agb::input::Tri;
@@ -47,6 +49,8 @@ include_background_gfx!(
     mod background,
     GRASS_LAND => deduplicate "gfx/snake_background.aseprite",
 );
+
+static BACKGROUND_MUSIC: SoundData = include_wav!("sfx/snek_gba_8bit.wav");
 
 #[derive(Clone, Serialize, Deserialize)]
 struct SaveData {
@@ -70,6 +74,12 @@ pub fn game1(mut gba: agb::Gba) -> !
             SAVE_MAGIC,
         )
         .expect("Failed to initialize save");
+
+    let mut mixer = gba.mixer.mixer(Frequency::Hz32768);
+    let mut background_music = SoundChannel::new(BACKGROUND_MUSIC);
+    background_music.stereo();
+    background_music.should_loop();
+    mixer.play_sound(background_music);
 
     let mut highscore = 0;
 
@@ -419,6 +429,8 @@ pub fn game1(mut gba: agb::Gba) -> !
         }
 
         let mut frame = gfx.frame();
+
+        mixer.frame();
 
         snake_head.show(&mut frame);
         for pos in 0..snake_length {
